@@ -589,6 +589,26 @@ Return ONLY a valid JSON object with this EXACT structure (no additional text):
   }
 
   /**
+   * Standard-tier OpenAI prices (USD per 1M tokens), matched by model-name prefix.
+   * Longest prefix wins, so snapshot names (e.g. gpt-5.4-mini-2026-03-17) resolve to their family.
+   * Source: https://developers.openai.com/api/docs/pricing (checked 2026-12-23)
+   */
+  private static readonly PRICING: Record<string, { input_per_million: number; output_per_million: number }> = {
+    'gpt-6-luna': { input_per_million: 0.10, output_per_million: 0.50 },
+    'gpt-5.6-luna': { input_per_million: 0.20, output_per_million: 1.20 },
+    'gpt-5.4-mini': { input_per_million: 0.75, output_per_million: 4.50 },
+    'gpt-5-mini': { input_per_million: 0.25, output_per_million: 2.00 },
+  };
+
+  private static getPricing(model: string): { input_per_million: number; output_per_million: number } {
+    const key = Object.keys(OpenAIProvider.PRICING)
+      .filter((prefix) => model.startsWith(prefix))
+      .sort((a, b) => b.length - a.length)[0];
+    // Unknown model: fall back to the current default model's price rather than under-reporting cost
+    return OpenAIProvider.PRICING[key ?? 'gpt-5.4-mini'];
+  }
+
+  /**
    * Calculate token usage and cost
    */
   private calculateTokenUsage(response: any): TokenUsage {
@@ -597,11 +617,7 @@ Return ONLY a valid JSON object with this EXACT structure (no additional text):
     const outputTokens = usage.output_tokens || usage.completion_tokens || 0;
     const totalTokens = usage.total_tokens || inputTokens + outputTokens;
 
-    // GPT-5 mini pricing (from OpenAI docs)
-    const pricing = {
-      input_per_million: 0.25,   // $0.25/M input tokens
-      output_per_million: 2.00,  // $2.00/M output tokens
-    };
+    const pricing = OpenAIProvider.getPricing(this.model);
 
     const inputCostUsd = (inputTokens / 1_000_000) * pricing.input_per_million;
     const outputCostUsd = (outputTokens / 1_000_000) * pricing.output_per_million;
